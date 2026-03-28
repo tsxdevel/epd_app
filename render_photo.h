@@ -11,28 +11,12 @@ static bool      _photoLoaded = false;
 static struct tm _photoTime;
 
 void renderPhotoContent() {
-  const char* dayNames[]   = {"Sunday","Monday","Tuesday","Wednesday",
-                               "Thursday","Friday","Saturday"};
-  const char* monthNames[] = {"January","February","March","April","May","June",
-                               "July","August","September","October","November","December"};
-
   struct tm* now = &_photoTime;
-  int d = now->tm_mday, m = now->tm_mon + 1, y = now->tm_year + 1900;
 
   display.fillScreen(GxEPD_WHITE);
 
-  // ── Left panel ────────────────────────────────────────────────────────────
-  u8g2Fonts.setFont(u8g2_font_helvR08_tf);
-  drawString(4, 12, dayNames[now->tm_wday], GxEPD_RED);
-  u8g2Fonts.setFont(u8g2_font_helvB24_tf);
-  char db[3]; sprintf(db, "%02d", d);
-  drawString(4, 62, db, GxEPD_BLACK);
-  u8g2Fonts.setFont(u8g2_font_helvR08_tf);
-  drawString(4, 76, monthNames[m - 1], GxEPD_BLACK);
-  char yb[8]; snprintf(yb, sizeof(yb), "%d", y);
-  drawString(4, 86, yb, GxEPD_BLACK);
-  char tb[8]; snprintf(tb, sizeof(tb), "%02d:%02d", now->tm_hour, now->tm_min);
-  drawString(4, SCREEN_HEIGHT - 4, tb, GxEPD_RED);
+  // ── Left panel: shared current-weather pane ───────────────────────────────
+  drawWeatherLeftPane(now);
 
   // ── Divider ───────────────────────────────────────────────────────────────
   display.drawLine(DIVIDER_X, 0, DIVIDER_X, SCREEN_HEIGHT, GxEPD_BLACK);

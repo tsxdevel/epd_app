@@ -58,8 +58,9 @@ unsigned long  g_lastRefreshMs    = 0;
 #include "date_math.h"
 #include "display_utils.h"    // uses cfg.rotation
 #include "network.h"          // uses cfg.wifi_ssid / cfg.events_url
-#include "render_calendar.h"
 #include "render_weather.h"
+#include "render_transit.h"
+#include "render_calendar.h"
 #include "render_photo.h"
 #include "render_joke.h"
 #include "render_error.h"
@@ -134,6 +135,14 @@ void runDisplayCycle() {
 
     case MODE_PHOTO:
       drawPhoto(&timeinfo);
+      break;
+
+    case MODE_CALENDAR:
+      drawCalendar(&timeinfo);
+      break;
+
+    case MODE_TRANSIT:
+      drawTransit(&timeinfo);
       break;
 
     case MODE_SUMMARY:

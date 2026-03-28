@@ -5,67 +5,31 @@
 // Depends on: SCREEN_WIDTH, SCREEN_HEIGHT, DIVIDER_X, RIGHT_X, RIGHT_W (config.h)
 
 void renderCalendarContent(struct tm* now) {
-  const char* dayNames[]   = {"Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"};
-  const char* monthNames[] = {"January","February","March","April","May","June",
-                               "July","August","September","October","November","December"};
-  const char* colHeaders[] = {"MON","TUE","WED","THU","FRI"};
+  const char* dayAbbr[] = {"Mon","Tue","Wed","Thu","Fri","Sat","Sun"};
 
   int todayY = now->tm_year + 1900;
   int todayM = now->tm_mon  + 1;
   int todayD = now->tm_mday;
 
   display.fillScreen(GxEPD_WHITE);
-
-  // ── Left panel ────────────────────────────────────────────────────────────
-  u8g2Fonts.setFont(u8g2_font_helvR08_tf);
-  drawString(4, 12, dayNames[dayOfWeek(todayY, todayM, todayD)], GxEPD_RED);
-
-  u8g2Fonts.setFont(u8g2_font_helvB24_tf);
-  char dayBuf[3];
-  sprintf(dayBuf, "%02d", todayD);
-  drawString(4, 62, dayBuf, GxEPD_BLACK);
-
-  u8g2Fonts.setFont(u8g2_font_helvR08_tf);
-  drawString(4, 76, monthNames[todayM - 1], GxEPD_BLACK);
-  char yearBuf[8];
-  snprintf(yearBuf, sizeof(yearBuf), "%d", todayY);
-  drawString(4, 86, yearBuf, GxEPD_BLACK);
-
-  char timeBuf[8];
-  snprintf(timeBuf, sizeof(timeBuf), "%02d:%02d", now->tm_hour, now->tm_min);
-  drawString(4, SCREEN_HEIGHT - 4, timeBuf, GxEPD_RED);
-
-  // ── Divider ───────────────────────────────────────────────────────────────
+  drawWeatherLeftPane(now);
   display.drawLine(DIVIDER_X, 0, DIVIDER_X, SCREEN_HEIGHT, GxEPD_BLACK);
 
-  // ── Week summary (5 rows, Mon–Fri) ────────────────────────────────────────
-  int monY, monM, monD;
-  getWeekMonday(todayY, todayM, todayD, &monY, &monM, &monD);
+  const int bandH  = 11;   // red day-header band
+  const int evH    = 11;   // height per event line
+  const int rightW = SCREEN_WIDTH - RIGHT_X;
 
-  const int rowH       = SCREEN_HEIGHT / 5;   // 25px per day row
-  const int labelW     = 46;                  // "MON 30" column width
-  const int evX        = RIGHT_X + labelW;
-  const int maxEvChars = (SCREEN_WIDTH - evX - 4) / 7;
+  int curY = 0;   // tracks next free pixel row in the right pane
 
-  display.drawLine(evX - 1, 0, evX - 1, SCREEN_HEIGHT, GxEPD_BLACK);
-
-  for (int row = 0; row < 5; row++) {
+  for (int offset = 0; offset < 90 && curY < SCREEN_HEIGHT; offset++) {
     int colY, colM, colD;
-    addDays(monY, monM, monD, row, &colY, &colM, &colD);
-    bool isToday = (colY == todayY && colM == todayM && colD == todayD);
+    addDays(todayY, todayM, todayD, offset, &colY, &colM, &colD);
 
-    int      ry     = row * rowH;
-    uint16_t dayCol = isToday ? GxEPD_RED : GxEPD_BLACK;
-
-    u8g2Fonts.setFont(u8g2_font_helvR08_tf);
-    char dayLabel[10];
-    snprintf(dayLabel, sizeof(dayLabel), "%s %d", colHeaders[row], colD);
-    drawString(RIGHT_X + 2, ry + 11, dayLabel, dayCol);
-
-    // Collect up to 2 events; if more, show "+N more" in red
-    char line1[52] = "", line2[52] = "";
-    int total = 0;
-    for (int e = 0; e < eventCount; e++) {
+    // ── Collect all events for this day ────────────────────────────────────
+    // Buffer up to 16 per day (832 bytes on stack — fine for ESP32)
+    char evBuf[16][52];
+    int  evCnt = 0;
+    for (int e = 0; e < eventCount && evCnt < 16; e++) {
       CalEvent& ev = events[e];
       int adjEY = ev.endYear, adjEM = ev.endMonth, adjED = ev.endDay;
       if (ev.endHour == 0 && ev.endMin == 0)
@@ -73,29 +37,51 @@ void renderCalendarContent(struct tm* now) {
       if (!dateInRange(colY, colM, colD,
                        ev.startYear, ev.startMonth, ev.startDay,
                        adjEY, adjEM, adjED)) continue;
-      total++;
-      if (total == 1) {
-        if (ev.allDay) strncpy(line1, ev.subject, sizeof(line1) - 1);
-        else snprintf(line1, sizeof(line1), "%02d:%02d %s", ev.startHour, ev.startMin, ev.subject);
-      } else if (total == 2) {
-        if (ev.allDay) strncpy(line2, ev.subject, sizeof(line2) - 1);
-        else snprintf(line2, sizeof(line2), "%02d:%02d %s", ev.startHour, ev.startMin, ev.subject);
-      }
-    }
-    if (total > 2)
-      snprintf(line2, sizeof(line2), "+%d more", total - 1);
-
-    if (line1[0]) {
-      if ((int)strlen(line1) > maxEvChars) { line1[maxEvChars-2]='.'; line1[maxEvChars-1]='.'; line1[maxEvChars]='\0'; }
-      drawString(evX + 2, ry + 11, line1, dayCol);
-    }
-    if (line2[0]) {
-      if ((int)strlen(line2) > maxEvChars) { line2[maxEvChars-2]='.'; line2[maxEvChars-1]='.'; line2[maxEvChars]='\0'; }
-      drawString(evX + 2, ry + 22, line2, total > 2 ? GxEPD_RED : dayCol);
+      if (ev.allDay)
+        strncpy(evBuf[evCnt], ev.subject, 51);
+      else
+        snprintf(evBuf[evCnt], 52, "%02d:%02d %s",
+                 ev.startHour, ev.startMin, ev.subject);
+      evBuf[evCnt][51] = '\0';
+      evCnt++;
     }
 
-    if (row < 4)
-      display.drawLine(RIGHT_X, ry + rowH - 1, SCREEN_WIDTH - 1, ry + rowH - 1, GxEPD_BLACK);
+    if (evCnt == 0) continue;
+
+    // Stop if there's no room for even the band
+    if (curY + bandH > SCREEN_HEIGHT) break;
+
+    // ── Red band with white day label ─────────────────────────────────────
+    display.fillRect(RIGHT_X, curY, rightW, bandH, GxEPD_RED);
+    char dayLabel[10];
+    snprintf(dayLabel, sizeof(dayLabel), "%s %d",
+             dayAbbr[dayOfWeek(colY, colM, colD)], colD);
+    u8g2Fonts.setFont(u8g2_font_helvR08_tf);
+    u8g2Fonts.setBackgroundColor(GxEPD_RED);
+    u8g2Fonts.setForegroundColor(GxEPD_WHITE);
+    u8g2Fonts.setCursor(RIGHT_X + 2, curY + 9);
+    u8g2Fonts.print(dayLabel);
+    u8g2Fonts.setBackgroundColor(GxEPD_WHITE);
+    curY += bandH;
+
+    // ── Event lines ───────────────────────────────────────────────────────
+    bool isToday = (colY == todayY && colM == todayM && colD == todayD);
+    uint16_t evCol = isToday ? GxEPD_RED : GxEPD_BLACK;
+    u8g2Fonts.setFont(u8g2_font_helvB08_tf);
+
+    for (int i = 0; i < evCnt; i++) {
+      if (curY + evH > SCREEN_HEIGHT) break;
+
+      char line[52];
+      strncpy(line, evBuf[i], 51);
+      line[51] = '\0';
+      int dlen = strlen(line);
+      while (dlen > 0 && (int)u8g2Fonts.getUTF8Width(line) > rightW - 4)
+        line[--dlen] = '\0';
+
+      drawString(RIGHT_X + 2, curY + 10, line, evCol);
+      curY += evH;
+    }
   }
 }
 

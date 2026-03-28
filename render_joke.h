@@ -6,37 +6,12 @@
 // Depends on: SCREEN_HEIGHT, DIVIDER_X, RIGHT_X, RIGHT_W (config.h)
 
 void renderWeekendContent() {
-  const char* dayNames[]   = {"Sunday","Monday","Tuesday","Wednesday",
-                               "Thursday","Friday","Saturday"};
-  const char* monthNames[] = {"January","February","March","April","May","June",
-                               "July","August","September","October","November","December"};
-
   struct tm* now = &_jokeTime;
-  int todayD = now->tm_mday;
-  int todayM = now->tm_mon  + 1;
-  int todayY = now->tm_year + 1900;
 
   display.fillScreen(GxEPD_WHITE);
 
-  // ── Left panel ────────────────────────────────────────────────────────────
-  u8g2Fonts.setFont(u8g2_font_helvR08_tf);
-  drawString(4, 12, dayNames[now->tm_wday], GxEPD_RED);
-
-  u8g2Fonts.setFont(u8g2_font_helvB24_tf);
-  char dayBuf[3];
-  sprintf(dayBuf, "%02d", todayD);
-  drawString(4, 62, dayBuf, GxEPD_BLACK);
-
-  u8g2Fonts.setFont(u8g2_font_helvR08_tf);
-  drawString(4, 76, monthNames[todayM - 1], GxEPD_BLACK);
-  char yearBuf[8];
-  snprintf(yearBuf, sizeof(yearBuf), "%d", todayY);
-  drawString(4, 88, yearBuf, GxEPD_BLACK);
-  drawString(4, 103, _jokeIsNoEvents ? "NO EVENTS" : "WEEKEND", GxEPD_RED);
-
-  char timeBuf[8];
-  snprintf(timeBuf, sizeof(timeBuf), "%02d:%02d", now->tm_hour, now->tm_min);
-  drawString(4, SCREEN_HEIGHT - 4, timeBuf, GxEPD_RED);
+  // ── Left panel: shared current-weather pane ───────────────────────────────
+  drawWeatherLeftPane(now);
 
   // ── Divider ───────────────────────────────────────────────────────────────
   display.drawLine(DIVIDER_X, 0, DIVIDER_X, SCREEN_HEIGHT, GxEPD_BLACK);

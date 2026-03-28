@@ -19,7 +19,7 @@ static File _uploadFile;
 static const char CONFIG_HTML[] =
   "<!DOCTYPE html><html><head>"
   "<meta name='viewport' content='width=device-width,initial-scale=1'>"
-  "<title>Calendar Setup</title><style>"
+  "<title>ESP Setup</title><style>"
   "body{font-family:sans-serif;max-width:420px;margin:40px auto;padding:0 16px}"
   "label{font-size:13px;color:#555;display:block;margin-top:10px}"
   "input{width:100%;padding:8px;margin-top:4px;box-sizing:border-box;"
@@ -27,7 +27,7 @@ static const char CONFIG_HTML[] =
   ".btn{margin-top:20px;width:100%;padding:12px;background:#08f;color:#fff;"
         "border:none;font-size:16px;cursor:pointer;border-radius:4px}"
   "</style></head><body>"
-  "<h2>Calendar Setup</h2>"
+  "<h2>ESP Setup</h2>"
   "<form method='POST' action='/config'>"
   "<label>WiFi SSID</label>"
   "<input name='ssid' type='text' autocomplete='off' value='%SSID%'>"
@@ -41,8 +41,9 @@ static const char CONFIG_HTML[] =
 // ── Dashboard ─────────────────────────────────────────────────────────────────
 static const char DASHBOARD_HTML[] =
   "<!DOCTYPE html><html><head>"
+  "<meta charset='utf-8'>"
   "<meta name='viewport' content='width=device-width,initial-scale=1'>"
-  "<title>ESP Calendar</title><style>"
+  "<title>ESP Config</title><style>"
   "body{font-family:sans-serif;max-width:540px;margin:20px auto;padding:0 16px}"
   ".row{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0;align-items:center}"
   ".btn{padding:10px 16px;font-size:14px;cursor:pointer;border:none;"
@@ -61,9 +62,10 @@ static const char DASHBOARD_HTML[] =
               "border-radius:50%;top:2px;left:2px;transition:.2s}"
   "input:checked+.sl{background:#08f}"
   "input:checked+.sl:before{left:20px}"
-  "#wxRow,#phRow{display:none;margin:6px 0}"
+  "#wxRow,#phRow,#trRow{display:none;margin:6px 0}"
+  "#trRes{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}"
   "</style></head><body>"
-  "<h2>ESP Calendar</h2>"
+  "<h2>ESP Config</h2>"
   "<p id='st'>Loading...</p>"
 
   // Mode selector
@@ -74,6 +76,8 @@ static const char DASHBOARD_HTML[] =
   "<option value='1'>Joke of the Day</option>"
   "<option value='2'>Weather</option>"
   "<option value='3'>Photo Frame</option>"
+  "<option value='4'>Calendar</option>"
+  "<option value='5'>Transit</option>"
   "</select>"
   "</div>"
 
@@ -86,6 +90,15 @@ static const char DASHBOARD_HTML[] =
   // Photo link (shown when mode=3)
   "<div id='phRow'>"
   "<a href='/photo' style='font-size:14px'>Upload / change photo &rarr;</a>"
+  "</div>"
+
+  // Transit stop search (shown when mode=5)
+  "<div id='trRow'>"
+  "<div class='row'>"
+  "<input id='trQ' type='text' placeholder='Search stop, e.g. Dortmund Hbf' style='flex:1' oninput='searchSta()'>"
+  "</div>"
+  "<div id='trRes'></div>"
+  "<p id='trCur' style='font-size:12px;color:#888;margin:4px 0 0'></p>"
   "</div>"
 
   // Actions
@@ -111,6 +124,36 @@ static const char DASHBOARD_HTML[] =
   "function showModeUI(m){"
   " document.getElementById('wxRow').style.display=m===2?'flex':'none';"
   " document.getElementById('phRow').style.display=m===3?'block':'none';"
+  " document.getElementById('trRow').style.display=m===5?'block':'none';"
+  "}"
+  "var _staT;"
+  "function searchSta(){"
+  " clearTimeout(_staT);"
+  " _staT=setTimeout(function(){"
+  "  var q=document.getElementById('trQ').value.trim();"
+  "  if(q.length<2)return;"
+  "  fetch('/search-stop?q='+encodeURIComponent(q))"
+  "   .then(function(r){return r.json()})"
+  "   .then(function(d){"
+  "    var h='';"
+  "    d.forEach(function(s){"
+  "     h+='<button class=\"btn\" onclick=\"pickSta(this)\" data-id=\"'+s.id+'\" data-nm=\"'+s.name+'\" style=\"font-size:12px;padding:4px 8px\">'+s.name+'</button>';"
+  "    });"
+  "    document.getElementById('trRes').innerHTML=h||'<small>No stops found</small>';"
+  "   }).catch(function(){document.getElementById('trRes').innerHTML='<small>Search failed</small>';});"
+  " },400);"
+  "}"
+  "function pickSta(el){"
+  " var id=el.getAttribute('data-id'),name=el.getAttribute('data-nm');"
+  " fetch('/transit-stop',{method:'POST',"
+  "  body:'id='+encodeURIComponent(id)+'&name='+encodeURIComponent(name),"
+  "  headers:{'Content-Type':'application/x-www-form-urlencoded'}})"
+  "  .then(function(){"
+  "   document.getElementById('trCur').textContent='Station: '+name;"
+  "   document.getElementById('trRes').innerHTML='';"
+  "   document.getElementById('trQ').value='';"
+  "   setTimeout(load,600);"
+  "  });"
   "}"
   "function setWxLoc(){"
   " const v=document.getElementById('wxLoc').value.trim();"
@@ -128,6 +171,7 @@ static const char DASHBOARD_HTML[] =
   "  document.getElementById('md').value=d.mode||0;"
   "  showModeUI(parseInt(d.mode||0));"
   "  if(d.weather_loc)document.getElementById('wxLoc').value=d.weather_loc;"
+  "  if(d.transit_stop_name)document.getElementById('trCur').textContent='Station: '+d.transit_stop_name;"
   "  document.getElementById('fl').checked=(d.rotation!==1);"
   " }).catch(()=>{});"
   " fetch('/events').then(r=>r.json()).then(d=>{"
@@ -147,6 +191,7 @@ static const char DASHBOARD_HTML[] =
 // and POSTs as multipart to /upload-photo.
 static const char PHOTO_HTML[] =
   "<!DOCTYPE html><html><head>"
+  "<meta charset='utf-8'>"
   "<meta name='viewport' content='width=device-width,initial-scale=1'>"
   "<title>Photo Upload</title><style>"
   "body{font-family:sans-serif;max-width:500px;margin:20px auto;padding:0 16px}"
@@ -313,7 +358,7 @@ void _handleSetMode() {
   String v = _webServer.arg("value");
   if (v.length()) {
     uint8_t m = (uint8_t)v.toInt();
-    if (m <= MODE_PHOTO) {
+    if (m <= MODE_TRANSIT) {
       saveDisplayMode(m);
       g_refreshRequested = true;
     }
@@ -372,15 +417,93 @@ void _handleJoke() {
   _webServer.send(200, "application/json", out);
 }
 
+void _handleSearchStop() {
+  String q = _webServer.arg("q");
+  if (q.length() < 2) { _webServer.send(200, "application/json", "[]"); return; }
+
+  // URL-encode query for upstream request
+  String enc;
+  for (int i = 0; i < (int)q.length(); i++) {
+    char c = q[i];
+    if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+        (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' || c == '~') {
+      enc += c;
+    } else {
+      char buf[4];
+      snprintf(buf, sizeof(buf), "%%%02X", (uint8_t)c);
+      enc += buf;
+    }
+  }
+
+  String url = String("https://v6.db.transport.rest/locations?query=") + enc + "&results=6";
+  WiFiClientSecure wc;
+  wc.setInsecure();
+  wc.setTimeout(15);   // TCP connect timeout in seconds (covers TLS handshake)
+  HTTPClient http;
+  http.setTimeout(15000);
+  http.begin(wc, url);
+  int code = http.GET();
+  if (code != 200) {
+    http.end();
+    Serial.printf("Stop search HTTP %d\n", code);
+    _webServer.send(200, "application/json", "[]");
+    return;
+  }
+
+  String body = http.getString();
+  http.end();
+  Serial.printf("Stop search: %d bytes\n", body.length());
+
+  StaticJsonDocument<96> filter;
+  filter[0]["id"]   = true;
+  filter[0]["name"] = true;
+  filter[0]["type"] = true;
+
+  DynamicJsonDocument doc(1024);
+  if (deserializeJson(doc, body, DeserializationOption::Filter(filter)) || !doc.is<JsonArray>()) {
+    _webServer.send(200, "application/json", "[]");
+    return;
+  }
+
+  // Build output JSON using ArduinoJson for safe string escaping
+  String out = "[";
+  bool first = true;
+  for (JsonObject loc : doc.as<JsonArray>()) {
+    const char* type = loc["type"] | "";
+    if (strcmp(type, "stop") != 0 && strcmp(type, "station") != 0) continue;
+    if (!first) out += ",";
+    first = false;
+    StaticJsonDocument<256> item;
+    item["id"]   = loc["id"]   | "";
+    item["name"] = loc["name"] | "";
+    String s;
+    serializeJson(item, s);
+    out += s;
+  }
+  out += "]";
+  _webServer.send(200, "application/json", out);
+}
+
+void _handleSetTransitStop() {
+  String id   = _webServer.arg("id");
+  String name = _webServer.arg("name");
+  if (id.length() && name.length()) {
+    saveTransitStop(id.c_str(), name.c_str());
+    g_refreshRequested = true;
+  }
+  _webServer.send(200, "text/plain", "OK");
+}
+
 void _handleStatus() {
-  StaticJsonDocument<320> doc;
+  StaticJsonDocument<384> doc;
   doc["ip"]           = WiFi.localIP().toString();
   doc["ssid"]         = cfg.wifi_ssid;
   doc["uptime"]       = (uint32_t)millis();
   doc["last_refresh"] = (uint32_t)g_lastRefreshMs;
   doc["rotation"]     = cfg.rotation;
   doc["mode"]         = cfg.display_mode;
-  doc["weather_loc"]  = cfg.weather_loc;
+  doc["weather_loc"]       = cfg.weather_loc;
+  doc["transit_stop_name"] = cfg.transit_stop_name;
   String out;
   serializeJson(doc, out);
   _webServer.send(200, "application/json", out);
@@ -427,6 +550,8 @@ void startWebServer() {
       }
     },
     _handlePhotoUpload);
+  _webServer.on("/search-stop",   HTTP_GET,  _handleSearchStop);
+  _webServer.on("/transit-stop",  HTTP_POST, _handleSetTransitStop);
   _webServer.on("/events",        HTTP_GET,  _handleEvents);
   _webServer.on("/joke",          HTTP_GET,  _handleJoke);
   _webServer.on("/status",        HTTP_GET,  _handleStatus);

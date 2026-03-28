@@ -9,6 +9,8 @@ struct AppConfig {
   uint8_t rotation;        // 1=normal landscape, 3=flipped 180°
   uint8_t display_mode;    // MODE_SUMMARY/JOKE/WEATHER/PHOTO (see config.h)
   char    weather_loc[64]; // city name for weather mode
+  char    transit_stop_id[24];    // DB stop ID, e.g. "8000080"
+  char    transit_stop_name[64];  // human-readable stop label
 };
 
 AppConfig cfg;
@@ -22,9 +24,9 @@ void initNVS() {
   prefs.getString("pass",  cfg.wifi_pass,   sizeof(cfg.wifi_pass));
   prefs.getString("url",   cfg.events_url,  sizeof(cfg.events_url));
   prefs.getString("wxloc", cfg.weather_loc, sizeof(cfg.weather_loc));
-  if (cfg.events_url[0] == '\0')
-    strncpy(cfg.events_url, "http://192.168.0.10:5000/events.json",
-            sizeof(cfg.events_url) - 1);
+  prefs.getString("trid",  cfg.transit_stop_id,   sizeof(cfg.transit_stop_id));
+  prefs.getString("trname",cfg.transit_stop_name, sizeof(cfg.transit_stop_name));
+  // No default events URL — user must configure one via the web portal
   cfg.rotation     = prefs.getUChar("rot",  1);
   cfg.display_mode = prefs.getUChar("mode", MODE_SUMMARY);
   prefs.end();
@@ -66,6 +68,16 @@ void saveWeatherLocation(const char* loc) {
   prefs.putString("wxloc", loc);
   prefs.end();
   strncpy(cfg.weather_loc, loc, sizeof(cfg.weather_loc) - 1);
+}
+
+void saveTransitStop(const char* id, const char* name) {
+  Preferences prefs;
+  prefs.begin("epdcal", false);
+  prefs.putString("trid",   id);
+  prefs.putString("trname", name);
+  prefs.end();
+  strncpy(cfg.transit_stop_id,   id,   sizeof(cfg.transit_stop_id)   - 1);
+  strncpy(cfg.transit_stop_name, name, sizeof(cfg.transit_stop_name) - 1);
 }
 
 bool hasCredentials() {

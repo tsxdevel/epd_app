@@ -21,7 +21,8 @@ static const uint8_t EPD_MOSI = 7;
 
 // ── URLs (WiFi credentials and events URL are stored in NVS — see storage.h) ─
 // Single-type joke: JSON response has {"joke":"..."} field
-#define JOKE_URL  "https://v2.jokeapi.dev/joke/Any?type=single"
+// Two-part joke: JSON response has {"setup":"..."} and {"delivery":"..."}field
+#define JOKE_URL  "https://v2.jokeapi.dev/joke/Any"
 
 // ── NTP ──────────────────────────────────────────────────────────────────────
 #define NTP_SERVER  "pool.ntp.org"
@@ -36,10 +37,12 @@ static const uint8_t EPD_MOSI = 7;
 #define CONFIG_BUTTON_PIN 9          // GPIO9 = BOOT button on ESP32-C3 Supermini
 
 // ── Display modes ─────────────────────────────────────────────────────────────
-#define MODE_SUMMARY  0   // auto: calendar on weekdays, joke on weekends/no events
-#define MODE_JOKE     1   // always show joke
-#define MODE_WEATHER  2   // always show weather
-#define MODE_PHOTO    3   // always show uploaded photo
+#define MODE_SUMMARY   0   // auto: calendar on weekdays, joke on weekends/no events
+#define MODE_JOKE      1   // always show joke
+#define MODE_WEATHER   2   // always show weather
+#define MODE_PHOTO     3   // always show uploaded photo
+#define MODE_CALENDAR  4   // always show calendar
+#define MODE_TRANSIT   5   // Deutsche Bahn departure board
 
 // ── Photo frame ───────────────────────────────────────────────────────────────
 // Right-pane dimensions; 2 bits/pixel → 221×128/4 = 7072 bytes

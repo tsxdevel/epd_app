@@ -1,0 +1,11 @@
+# Arduino IDE build output
+build/
+*.elf
+*.map
+
+# Generated flash binaries
+flash/epd_app_merged.bin
+
+# OS artefacts
+.DS_Store
+Thumbs.db

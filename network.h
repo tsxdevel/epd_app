@@ -75,12 +75,14 @@ bool fetchEvents() {
   return true;
 }
 
-// JOKE_URL requests type=single: response has {"joke":"..."} not {"setup","delivery"}
+// Fetches a joke from JOKE_URL. Handles both response shapes:
+//   single:   {"type":"single","joke":"..."}
+//   twopart:  {"type":"twopart","setup":"...","delivery":"..."}
 bool fetchJoke(char* setup, int setupLen, char* delivery, int deliveryLen) {
   if (WiFi.status() != WL_CONNECTED) return false;
 
   char url[128];
-  snprintf(url, sizeof(url), "%s&_=%lu", JOKE_URL, (unsigned long)time(nullptr));
+  snprintf(url, sizeof(url), "%s?_=%lu", JOKE_URL, (unsigned long)time(nullptr));
 
   WiFiClientSecure client;
   client.setInsecure();
@@ -97,7 +99,20 @@ bool fetchJoke(char* setup, int setupLen, char* delivery, int deliveryLen) {
   DeserializationError err = deserializeJson(doc, body);
   if (err || (doc["error"] | false)) return false;
 
-  strncpy(setup, doc["joke"] | "", setupLen - 1);
-  delivery[0] = '\0';   // single jokes have no separate punchline
+  const char* type = doc["type"] | "single";
+  if (strcmp(type, "twopart") == 0) {
+    strncpy(setup,    doc["setup"]    | "", setupLen    - 1);
+    strncpy(delivery, doc["delivery"] | "", deliveryLen - 1);
+  } else {
+    strncpy(setup, doc["joke"] | "", setupLen - 1);
+    delivery[0] = '\0';
+  }
+
+  // Sanitise newlines (u8g2 resets cursor to x=0 on \n)
+  for (char* p = setup;    *p; p++) if (*p == '\n' || *p == '\r') *p = ' ';
+  for (char* p = delivery; *p; p++) if (*p == '\n' || *p == '\r') *p = ' ';
+
+  setup[setupLen - 1]       = '\0';
+  delivery[deliveryLen - 1] = '\0';
   return true;
 }
