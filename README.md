@@ -192,8 +192,16 @@ The **Joke** panel shows the last fetched joke.
 
 ## Calendar Events Server
 
-The device fetches events from the URL configured at setup. The server must return
-a JSON array:
+A ready-to-run Python server lives in [`server/`](server/). It reads any iCal
+source — a local `.ics` file or a remote URL from Google Calendar, Apple
+Calendar, Nextcloud, etc. — and serves the JSON format the firmware expects.
+See [`server/instructions.md`](server/instructions.md) for setup.
+
+You can also point the device at any server that returns the format below. The
+URL is set at first boot via the captive portal, or later via **WiFi Config** in
+the dashboard.
+
+### Event format
 
 ```json
 [
