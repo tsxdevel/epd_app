@@ -23,7 +23,7 @@ app = Flask(__name__)
 ICS_SOURCE     = os.environ.get("ICS_SOURCE",     "calendar.ics")
 LOOKAHEAD_DAYS = int(os.environ.get("LOOKAHEAD_DAYS", "30"))
 TIMEZONE       = os.environ.get("TIMEZONE",       "Europe/Berlin")
-HOST           = os.environ.get("HOST",           "127.0.0.1")
+HOST           = os.environ.get("HOST",           "0.0.0.0")
 PORT           = int(os.environ.get("PORT",       "5000"))
 
 tz = pytz.timezone(TIMEZONE)

@@ -62,7 +62,7 @@ All settings are controlled by environment variables:
 | `ICS_SOURCE` | `calendar.ics` | Path to a local `.ics` file **or** a remote iCal URL |
 | `LOOKAHEAD_DAYS` | `30` | How many days ahead to include in the response |
 | `TIMEZONE` | `Europe/Berlin` | IANA timezone name for localising times |
-| `HOST` | `127.0.0.1` | Interface to bind (`0.0.0.0` to accept connections from other machines on the LAN) |
+| `HOST` | `0.0.0.0` | Interface to bind — `0.0.0.0` listens on all interfaces (LAN + localhost); use `127.0.0.1` if the server is behind a reverse proxy |
 | `PORT` | `5000` | TCP port |
 
 ---
