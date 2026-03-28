@@ -23,7 +23,7 @@ app = Flask(__name__)
 ICS_SOURCE     = os.environ.get("ICS_SOURCE",     "calendar.ics")
 LOOKAHEAD_DAYS = int(os.environ.get("LOOKAHEAD_DAYS", "30"))
 TIMEZONE       = os.environ.get("TIMEZONE",       "Europe/Berlin")
-HOST           = os.environ.get("HOST",           "0.0.0.0")
+HOST           = os.environ.get("HOST",           "127.0.0.1")
 PORT           = int(os.environ.get("PORT",       "5000"))
 
 tz = pytz.timezone(TIMEZONE)
@@ -70,7 +70,7 @@ def events():
         cal = _load_calendar()
     except Exception as exc:
         app.logger.error("Failed to load calendar: %s", exc)
-        return jsonify({"error": str(exc)}), 500
+        return jsonify({"error": "Failed to load calendar. Check server logs."}), 500
 
     components = recurring_ical_events.of(cal).between(start, end)
 

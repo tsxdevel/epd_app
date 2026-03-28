@@ -484,10 +484,17 @@ void _handleSearchStop() {
   _webServer.send(200, "application/json", out);
 }
 
+static bool _validStopId(const String& id) {
+  if (id.length() == 0 || id.length() > 23) return false;
+  for (int i = 0; i < (int)id.length(); i++)
+    if (!isAlphaNumeric(id[i]) && id[i] != '-' && id[i] != '_') return false;
+  return true;
+}
+
 void _handleSetTransitStop() {
   String id   = _webServer.arg("id");
   String name = _webServer.arg("name");
-  if (id.length() && name.length()) {
+  if (_validStopId(id) && name.length()) {
     saveTransitStop(id.c_str(), name.c_str());
     g_refreshRequested = true;
   }
