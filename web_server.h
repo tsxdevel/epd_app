@@ -1,20 +1,21 @@
 #pragma once
 #include <WebServer.h>
 #include <DNSServer.h>
+#include <LittleFS.h>
 #include <ArduinoJson.h>
 
 // Depends on globals from epd_app.ino:
 //   events[], eventCount, _jokeSetup, _jokeDelivery,
 //   g_refreshRequested, g_lastRefreshMs
-// Depends on: cfg (storage.h), display (for setRotation on invert),
-//             saveRotation (storage.h)
+// Depends on: cfg, saveDisplayMode, saveWeatherLocation (storage.h)
+// Depends on: PHOTO_BYTES, PHOTO_FILE, MODE_* (config.h)
 
 // ── Internal instances ────────────────────────────────────────────────────────
 WebServer _webServer(80);
 DNSServer _dnsServer;
+static File _uploadFile;
 
-// ── HTML pages (stored in flash) ──────────────────────────────────────────────
-
+// ── Config form (AP portal + WiFi settings page) ──────────────────────────────
 static const char CONFIG_HTML[] =
   "<!DOCTYPE html><html><head>"
   "<meta name='viewport' content='width=device-width,initial-scale=1'>"
@@ -37,36 +38,97 @@ static const char CONFIG_HTML[] =
   "<button class='btn'>Save &amp; Connect</button>"
   "</form></body></html>";
 
+// ── Dashboard ─────────────────────────────────────────────────────────────────
 static const char DASHBOARD_HTML[] =
   "<!DOCTYPE html><html><head>"
   "<meta name='viewport' content='width=device-width,initial-scale=1'>"
   "<title>ESP Calendar</title><style>"
-  "body{font-family:sans-serif;max-width:520px;margin:20px auto;padding:0 16px}"
-  ".row{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}"
+  "body{font-family:sans-serif;max-width:540px;margin:20px auto;padding:0 16px}"
+  ".row{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0;align-items:center}"
   ".btn{padding:10px 16px;font-size:14px;cursor:pointer;border:none;"
         "border-radius:4px;background:#eee;color:#333}"
   ".btn.p{background:#08f;color:#fff}"
-  "#st{font-size:13px;color:#888;margin:0 0 12px}"
+  "select,input[type=text]{padding:8px;font-size:14px;border:1px solid #ccc;"
+                           "border-radius:4px}"
+  "#st{font-size:13px;color:#888;margin:0 0 10px}"
   "pre{background:#f5f5f5;padding:10px;border-radius:4px;font-size:12px;"
        "white-space:pre-wrap;overflow:auto}"
+  ".sw{display:flex;align-items:center;gap:10px;cursor:pointer;font-size:14px}"
+  ".sw input{display:none}"
+  ".sl{flex-shrink:0;width:42px;height:24px;background:#ccc;border-radius:12px;"
+       "position:relative;transition:.2s}"
+  ".sl:before{content:'';position:absolute;width:20px;height:20px;background:#fff;"
+              "border-radius:50%;top:2px;left:2px;transition:.2s}"
+  "input:checked+.sl{background:#08f}"
+  "input:checked+.sl:before{left:20px}"
+  "#wxRow,#phRow{display:none;margin:6px 0}"
   "</style></head><body>"
   "<h2>ESP Calendar</h2>"
   "<p id='st'>Loading...</p>"
+
+  // Mode selector
+  "<div class='row'>"
+  "<label style='font-size:14px'>Display Mode:</label>"
+  "<select id='md' onchange='setMode(this.value)'>"
+  "<option value='0'>Summary (auto)</option>"
+  "<option value='1'>Joke of the Day</option>"
+  "<option value='2'>Weather</option>"
+  "<option value='3'>Photo Frame</option>"
+  "</select>"
+  "</div>"
+
+  // Weather location (shown when mode=2)
+  "<div id='wxRow' class='row'>"
+  "<input id='wxLoc' type='text' placeholder='City, e.g. Berlin' style='flex:1'>"
+  "<button class='btn' onclick='setWxLoc()'>Set</button>"
+  "</div>"
+
+  // Photo link (shown when mode=3)
+  "<div id='phRow'>"
+  "<a href='/photo' style='font-size:14px'>Upload / change photo &rarr;</a>"
+  "</div>"
+
+  // Actions
   "<div class='row'>"
   "<button class='btn p' onclick='act(\"/refresh\")'>Refresh Now</button>"
-  "<button class='btn' onclick='act(\"/invert\")'>Invert Orientation</button>"
   "<button class='btn' onclick='location=\"/config\"'>WiFi Config</button>"
+  "<label class='sw'>"
+  "<input type='checkbox' id='fl' onchange='act(\"/invert\")'>"
+  "<span class='sl'></span>Flip 180\u00b0"
+  "</label>"
   "</div>"
+
   "<h3>This Week</h3><pre id='ev'>...</pre>"
   "<h3>Joke</h3><pre id='jk'>...</pre>"
+
   "<script>"
   "function act(u){fetch(u,{method:'POST'}).then(()=>setTimeout(load,600))}"
+  "function setMode(v){"
+  " fetch('/mode',{method:'POST',body:'value='+v,"
+  "  headers:{'Content-Type':'application/x-www-form-urlencoded'}})"
+  "  .then(()=>{showModeUI(parseInt(v));setTimeout(load,600)});"
+  "}"
+  "function showModeUI(m){"
+  " document.getElementById('wxRow').style.display=m===2?'flex':'none';"
+  " document.getElementById('phRow').style.display=m===3?'block':'none';"
+  "}"
+  "function setWxLoc(){"
+  " const v=document.getElementById('wxLoc').value.trim();"
+  " if(!v)return;"
+  " fetch('/weather-loc',{method:'POST',body:'loc='+encodeURIComponent(v),"
+  "  headers:{'Content-Type':'application/x-www-form-urlencoded'}})"
+  "  .then(()=>setTimeout(load,600));"
+  "}"
   "function load(){"
   " fetch('/status').then(r=>r.json()).then(d=>{"
   "  const ago=Math.floor((d.uptime-d.last_refresh)/1000);"
   "  document.getElementById('st').textContent="
   "   'IP: '+d.ip+' \u00b7 '+d.ssid+' \u00b7 uptime '+Math.floor(d.uptime/60000)+"
   "   'm \u00b7 refreshed '+(ago<60?ago+'s':Math.floor(ago/60)+'m')+' ago';"
+  "  document.getElementById('md').value=d.mode||0;"
+  "  showModeUI(parseInt(d.mode||0));"
+  "  if(d.weather_loc)document.getElementById('wxLoc').value=d.weather_loc;"
+  "  document.getElementById('fl').checked=(d.rotation!==1);"
   " }).catch(()=>{});"
   " fetch('/events').then(r=>r.json()).then(d=>{"
   "  document.getElementById('ev').textContent="
@@ -77,6 +139,129 @@ static const char DASHBOARD_HTML[] =
   "   d.setup+(d.delivery?'\\n\u2014 '+d.delivery:'');"
   " }).catch(()=>{});"
   "}load();"
+  "</script></body></html>";
+
+// ── Photo upload/crop page ────────────────────────────────────────────────────
+// Served at GET /photo. Canvas resizes image to 221×128, applies Floyd-Steinberg
+// dithering to 3-colour palette (white/black/red), packs to 2 bits/pixel (7072 bytes),
+// and POSTs as multipart to /upload-photo.
+static const char PHOTO_HTML[] =
+  "<!DOCTYPE html><html><head>"
+  "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+  "<title>Photo Upload</title><style>"
+  "body{font-family:sans-serif;max-width:500px;margin:20px auto;padding:0 16px}"
+  "canvas{border:1px solid #aaa;display:block;margin:10px 0;cursor:grab;"
+          "image-rendering:pixelated;touch-action:none}"
+  ".btn{padding:10px 18px;font-size:14px;cursor:pointer;border:none;"
+        "border-radius:4px;background:#08f;color:#fff;margin:4px 2px}"
+  ".sec{background:#08f;color:#fff}"
+  "p.note{font-size:12px;color:#888}"
+  "#msg{font-size:14px;margin-top:8px}"
+  "</style></head><body>"
+  "<h2>Photo Frame</h2>"
+  "<p>Choose an image, drag to reposition, then upload.<br>"
+  "<small>Canvas = right pane (221\u00d7128 px, 3-colour dithered).</small></p>"
+  "<input type='file' id='fi' accept='image/*' onchange='loadImg(this)'>"
+  "<div id='prev' style='display:none'>"
+  "<canvas id='c' width='221' height='128' style='width:442px;height:256px'></canvas>"
+  "<p class='note'>Drag to pan. Preview is 2\u00d7 zoom.</p>"
+  "<button class='btn sec' onclick='showDither()'>Preview dithered</button>"
+  "<button class='btn' onclick='upload()'>Upload to Display</button>"
+  "<p id='msg'></p>"
+  "</div>"
+  "<p><a href='/'>← Dashboard</a></p>"
+  "<script>"
+  "const W=221,H=128;"
+  "let src,offX=0,offY=0,drag=false,ds,dithered=null;"
+  "const cv=document.getElementById('c'),ctx=cv.getContext('2d');"
+
+  // Load image from file input
+  "function loadImg(inp){"
+  " const f=inp.files[0];if(!f)return;"
+  " const img=new Image();"
+  " img.onload=()=>{src=img;offX=offY=0;dithered=null;"
+  "  document.getElementById('prev').style.display='block';renderRaw();};"
+  " img.src=URL.createObjectURL(f);"
+  "}"
+
+  // Draw raw (non-dithered) crop preview
+  "function renderRaw(){"
+  " if(!src)return;"
+  " ctx.fillStyle='#fff';ctx.fillRect(0,0,W,H);"
+  " const sc=Math.max(W/src.width,H/src.height);"
+  " const sw=src.width*sc,sh=src.height*sc;"
+  " ctx.drawImage(src,(W-sw)/2+offX,(H-sh)/2+offY,sw,sh);"
+  " dithered=null;"
+  "}"
+
+  // Drag to pan
+  "function evXY(e){return e.touches?{x:e.touches[0].clientX/2,y:e.touches[0].clientY/2}:{x:e.offsetX/2,y:e.offsetY/2};}"
+  "cv.addEventListener('mousedown',e=>{drag=true;const p=evXY(e);ds={x:p.x,y:p.y,ox:offX,oy:offY};});"
+  "cv.addEventListener('mousemove',e=>{if(!drag)return;const p=evXY(e);offX=ds.ox+(p.x-ds.x);offY=ds.oy+(p.y-ds.y);renderRaw();});"
+  "cv.addEventListener('mouseup',()=>drag=false);"
+  "cv.addEventListener('touchstart',e=>{e.preventDefault();drag=true;const p=evXY(e);ds={x:p.x,y:p.y,ox:offX,oy:offY};},{passive:false});"
+  "cv.addEventListener('touchmove',e=>{e.preventDefault();if(!drag)return;const p=evXY(e);offX=ds.ox+(p.x-ds.x);offY=ds.oy+(p.y-ds.y);renderRaw();},{passive:false});"
+  "cv.addEventListener('touchend',()=>drag=false);"
+
+  // Floyd-Steinberg dithering to 3-colour EPD palette
+  "function ditherCanvas(){"
+  " const id=ctx.getImageData(0,0,W,H);"
+  " const r=new Float32Array(W*H),g=new Float32Array(W*H),b=new Float32Array(W*H);"
+  " for(let i=0;i<W*H;i++){r[i]=id.data[i*4];g[i]=id.data[i*4+1];b[i]=id.data[i*4+2];}"
+  " const pal=[[255,255,255],[0,0,0],[255,0,0]];"
+  " const out=new Uint8Array(W*H);"
+  " for(let y=0;y<H;y++){for(let x=0;x<W;x++){"
+  "  const i=y*W+x;"
+  "  const pr=Math.max(0,Math.min(255,r[i])),pg=Math.max(0,Math.min(255,g[i])),pb=Math.max(0,Math.min(255,b[i]));"
+  "  let best=0,bd=1e9;"
+  "  for(let c=0;c<3;c++){const dr=pr-pal[c][0],dg=pg-pal[c][1],db=pb-pal[c][2];const d=dr*dr+dg*dg+db*db;if(d<bd){bd=d;best=c;}}"
+  "  out[i]=best;"
+  "  const er=pr-pal[best][0],eg=pg-pal[best][1],eb=pb-pal[best][2];"
+  "  if(x+1<W){r[i+1]+=er*7/16;g[i+1]+=eg*7/16;b[i+1]+=eb*7/16;}"
+  "  if(y+1<H){"
+  "   if(x>0){r[i+W-1]+=er*3/16;g[i+W-1]+=eg*3/16;b[i+W-1]+=eb*3/16;}"
+  "   r[i+W]+=er*5/16;g[i+W]+=eg*5/16;b[i+W]+=eb*5/16;"
+  "   if(x+1<W){r[i+W+1]+=er/16;g[i+W+1]+=eg/16;b[i+W+1]+=eb/16;}"
+  "  }"
+  " }}"
+  " return out;"
+  "}"
+
+  // Pack dithered result: 2 bits/pixel (00=white,01=black,10=red), 7072 bytes
+  "function packBits(d){"
+  " const bytes=new Uint8Array(Math.ceil(W*H/4));"
+  " for(let i=0;i<W*H;i++){const by=i>>2,sh=6-((i&3)<<1);bytes[by]|=(d[i]&3)<<sh;}"
+  " return bytes;"
+  "}"
+
+  // Draw dithered preview onto canvas
+  "function showDither(){"
+  " if(!src)return;"
+  " renderRaw();"
+  " dithered=ditherCanvas();"
+  " const id=ctx.createImageData(W,H);"
+  " const pal=[[255,255,255],[0,0,0],[255,0,0]];"
+  " for(let i=0;i<W*H;i++){"
+  "  const c=pal[dithered[i]];"
+  "  id.data[i*4]=c[0];id.data[i*4+1]=c[1];id.data[i*4+2]=c[2];id.data[i*4+3]=255;"
+  " }"
+  " ctx.putImageData(id,0,0);"
+  "}"
+
+  // Upload packed binary to ESP
+  "function upload(){"
+  " if(!src){return;}"
+  " const msg=document.getElementById('msg');"
+  " msg.textContent='Processing...';"
+  " renderRaw();"
+  " const d=ditherCanvas();"
+  " const packed=packBits(d);"
+  " const fd=new FormData();"
+  " fd.append('file',new Blob([packed],{type:'application/octet-stream'}),'photo.bin');"
+  " fetch('/upload-photo',{method:'POST',body:fd})"
+  "  .then(r=>r.text()).then(t=>msg.textContent=t)"
+  "  .catch(e=>msg.textContent='Upload failed: '+e);"
+  "}"
   "</script></body></html>";
 
 // ── Internal handlers ─────────────────────────────────────────────────────────
@@ -105,6 +290,10 @@ void _handleDashboard() {
   _webServer.send(200, "text/html", DASHBOARD_HTML);
 }
 
+void _handlePhotoPage() {
+  _webServer.send(200, "text/html", PHOTO_HTML);
+}
+
 void _handleRefresh() {
   g_refreshRequested = true;
   _webServer.sendHeader("Location", "/");
@@ -112,12 +301,49 @@ void _handleRefresh() {
 }
 
 void _handleInvert() {
-  cfg.rotation = (cfg.rotation == 1) ? 0 : 1;
+  cfg.rotation = (cfg.rotation == 1) ? 3 : 1;
   saveRotation(cfg.rotation);
   display.setRotation(cfg.rotation);
   g_refreshRequested = true;
   _webServer.sendHeader("Location", "/");
   _webServer.send(303);
+}
+
+void _handleSetMode() {
+  String v = _webServer.arg("value");
+  if (v.length()) {
+    uint8_t m = (uint8_t)v.toInt();
+    if (m <= MODE_PHOTO) {
+      saveDisplayMode(m);
+      g_refreshRequested = true;
+    }
+  }
+  _webServer.send(200, "text/plain", "OK");
+}
+
+void _handleSetWeatherLoc() {
+  String loc = _webServer.arg("loc");
+  if (loc.length()) {
+    saveWeatherLocation(loc.c_str());
+    g_refreshRequested = true;
+  }
+  _webServer.send(200, "text/plain", "OK");
+}
+
+// Photo upload: multipart file handler
+void _handlePhotoUpload() {
+  HTTPUpload& up = _webServer.upload();
+  if (up.status == UPLOAD_FILE_START) {
+    Serial.printf("Photo upload start: %s\n", up.filename.c_str());
+    _uploadFile = LittleFS.open(PHOTO_FILE, "w");
+  } else if (up.status == UPLOAD_FILE_WRITE) {
+    if (_uploadFile) _uploadFile.write(up.buf, up.currentSize);
+  } else if (up.status == UPLOAD_FILE_END) {
+    if (_uploadFile) {
+      _uploadFile.close();
+      Serial.printf("Photo upload complete: %d bytes\n", (int)up.totalSize);
+    }
+  }
 }
 
 void _handleEvents() {
@@ -147,11 +373,14 @@ void _handleJoke() {
 }
 
 void _handleStatus() {
-  StaticJsonDocument<256> doc;
+  StaticJsonDocument<320> doc;
   doc["ip"]           = WiFi.localIP().toString();
   doc["ssid"]         = cfg.wifi_ssid;
   doc["uptime"]       = (uint32_t)millis();
   doc["last_refresh"] = (uint32_t)g_lastRefreshMs;
+  doc["rotation"]     = cfg.rotation;
+  doc["mode"]         = cfg.display_mode;
+  doc["weather_loc"]  = cfg.weather_loc;
   String out;
   serializeJson(doc, out);
   _webServer.send(200, "application/json", out);
@@ -159,7 +388,6 @@ void _handleStatus() {
 
 // ── Public API ────────────────────────────────────────────────────────────────
 
-// Blocking AP config portal — never returns (calls ESP.restart() on save)
 void startAPMode() {
   Serial.println("Starting AP mode: 'ESP AP'");
   WiFi.mode(WIFI_AP_STA);
@@ -171,10 +399,10 @@ void startAPMode() {
   _webServer.on("/",       HTTP_GET,  _serveConfigForm);
   _webServer.on("/config", HTTP_GET,  _serveConfigForm);
   _webServer.on("/config", HTTP_POST, _handleConfigPost);
-  _webServer.onNotFound(_serveConfigForm);   // captive portal probe redirect
+  _webServer.onNotFound(_serveConfigForm);
   _webServer.begin();
 
-  Serial.println("AP portal running — connect to 'ESP AP', open 192.168.4.1");
+  Serial.println("Connect to 'ESP AP', open 192.168.4.1");
   while (true) {
     _dnsServer.processNextRequest();
     _webServer.handleClient();
@@ -182,21 +410,32 @@ void startAPMode() {
   }
 }
 
-// Register dashboard routes and start the web server (STA mode)
 void startWebServer() {
-  _webServer.on("/",        HTTP_GET,  _handleDashboard);
-  _webServer.on("/refresh", HTTP_POST, _handleRefresh);
-  _webServer.on("/invert",  HTTP_POST, _handleInvert);
-  _webServer.on("/events",  HTTP_GET,  _handleEvents);
-  _webServer.on("/joke",    HTTP_GET,  _handleJoke);
-  _webServer.on("/status",  HTTP_GET,  _handleStatus);
-  _webServer.on("/config",  HTTP_GET,  _serveConfigForm);
-  _webServer.on("/config",  HTTP_POST, _handleConfigPost);
+  _webServer.on("/",              HTTP_GET,  _handleDashboard);
+  _webServer.on("/photo",         HTTP_GET,  _handlePhotoPage);
+  _webServer.on("/refresh",       HTTP_POST, _handleRefresh);
+  _webServer.on("/invert",        HTTP_POST, _handleInvert);
+  _webServer.on("/mode",          HTTP_POST, _handleSetMode);
+  _webServer.on("/weather-loc",   HTTP_POST, _handleSetWeatherLoc);
+  _webServer.on("/upload-photo",  HTTP_POST,
+    []() {
+      _webServer.send(200, "text/plain",
+        _uploadFile ? "Photo uploaded. Switching to Photo mode." : "Upload failed.");
+      if (_uploadFile) {
+        saveDisplayMode(MODE_PHOTO);
+        g_refreshRequested = true;
+      }
+    },
+    _handlePhotoUpload);
+  _webServer.on("/events",        HTTP_GET,  _handleEvents);
+  _webServer.on("/joke",          HTTP_GET,  _handleJoke);
+  _webServer.on("/status",        HTTP_GET,  _handleStatus);
+  _webServer.on("/config",        HTTP_GET,  _serveConfigForm);
+  _webServer.on("/config",        HTTP_POST, _handleConfigPost);
   _webServer.begin();
   Serial.println("Web server started.");
 }
 
-// Call every loop() iteration
 void handleClient() {
   _webServer.handleClient();
 }

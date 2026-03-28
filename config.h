@@ -34,3 +34,16 @@ static const uint8_t EPD_MOSI = 7;
 #define AP_SSID           "ESP AP"   // open AP, no password
 #define MDNS_NAME         "esp"      // device reachable at esp.local
 #define CONFIG_BUTTON_PIN 9          // GPIO9 = BOOT button on ESP32-C3 Supermini
+
+// ── Display modes ─────────────────────────────────────────────────────────────
+#define MODE_SUMMARY  0   // auto: calendar on weekdays, joke on weekends/no events
+#define MODE_JOKE     1   // always show joke
+#define MODE_WEATHER  2   // always show weather
+#define MODE_PHOTO    3   // always show uploaded photo
+
+// ── Photo frame ───────────────────────────────────────────────────────────────
+// Right-pane dimensions; 2 bits/pixel → 221×128/4 = 7072 bytes
+#define PHOTO_W     221
+#define PHOTO_H     128
+#define PHOTO_BYTES 7072
+#define PHOTO_FILE  "/photo.bin"

@@ -20,6 +20,7 @@
 #include <HTTPClient.h>
 #include <ArduinoJson.h>
 #include <ESPmDNS.h>
+#include <LittleFS.h>
 #include "time.h"
 #define ENABLE_GxEPD2_display 0
 #include <GxEPD2_3C.h>
@@ -58,6 +59,8 @@ unsigned long  g_lastRefreshMs    = 0;
 #include "display_utils.h"    // uses cfg.rotation
 #include "network.h"          // uses cfg.wifi_ssid / cfg.events_url
 #include "render_calendar.h"
+#include "render_weather.h"
+#include "render_photo.h"
 #include "render_joke.h"
 #include "render_error.h"
 #include "web_server.h"       // uses all globals above
@@ -117,19 +120,33 @@ void runDisplayCycle() {
   int  wday      = timeinfo.tm_wday;          // 0=Sun, 6=Sat
   bool isWeekend = (wday == 0 || wday == 6);
 
-  if (isWeekend) {
-    showJokeScreen(&timeinfo);
-  } else {
-    bool fetched = fetchEvents();
-    if (!fetched) {
-      Serial.println("Events server unreachable — showing joke");
-      showJokeScreen(&timeinfo, true);
-    } else if (!hasEventsThisWeek(&timeinfo)) {
-      Serial.println("No events this week — showing joke");
-      showJokeScreen(&timeinfo, true);
-    } else {
-      drawCalendar(&timeinfo);
-    }
+  // Always fetch so the web dashboard shows current events on any day
+  bool fetched = fetchEvents();
+
+  switch (cfg.display_mode) {
+    case MODE_JOKE:
+      showJokeScreen(&timeinfo);
+      break;
+
+    case MODE_WEATHER:
+      drawWeather(&timeinfo);
+      break;
+
+    case MODE_PHOTO:
+      drawPhoto(&timeinfo);
+      break;
+
+    case MODE_SUMMARY:
+    default:
+      // Auto: weekday=calendar, weekend/no events=joke
+      if (isWeekend) {
+        showJokeScreen(&timeinfo);
+      } else if (!fetched || !hasEventsThisWeek(&timeinfo)) {
+        showJokeScreen(&timeinfo, /*noEvents=*/true);
+      } else {
+        drawCalendar(&timeinfo);
+      }
+      break;
   }
 
   g_lastRefreshMs = millis();
@@ -147,6 +164,8 @@ void setup() {
 
   initNVS();      // populate cfg from NVS (must come before initDisplay)
   initDisplay();  // uses cfg.rotation
+  if (!LittleFS.begin(/*formatOnFail=*/true))
+    Serial.println("LittleFS failed");
 
   pinMode(CONFIG_BUTTON_PIN, INPUT_PULLUP);
 
