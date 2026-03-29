@@ -134,14 +134,17 @@ static const char DASHBOARD_HTML[] =
   "  var q=document.getElementById('trQ').value.trim();"
   "  if(q.length<2)return;"
   "  fetch('/search-stop?q='+encodeURIComponent(q))"
-  "   .then(function(r){return r.json()})"
+  "   .then(function(r){"
+  "    if(!r.ok)throw new Error('API error '+r.status+' \u2014 try again');"
+  "    return r.json();"
+  "   })"
   "   .then(function(d){"
   "    var h='';"
   "    d.forEach(function(s){"
   "     h+='<button class=\"btn\" onclick=\"pickSta(this)\" data-id=\"'+s.id+'\" data-nm=\"'+s.name+'\" style=\"font-size:12px;padding:4px 8px\">'+s.name+'</button>';"
   "    });"
   "    document.getElementById('trRes').innerHTML=h||'<small>No stops found</small>';"
-  "   }).catch(function(){document.getElementById('trRes').innerHTML='<small>Search failed</small>';});"
+  "   }).catch(function(e){document.getElementById('trRes').innerHTML='<small>'+(e.message||'Search failed')+'</small>';});"
   " },400);"
   "}"
   "function pickSta(el){"
@@ -526,22 +529,31 @@ void _handleSearchStop() {
   }
 
   String url = String("https://v6.db.transport.rest/locations?query=") + enc + "&results=6";
-  WiFiClientSecure wc;
-  wc.setInsecure();
-  wc.setTimeout(15);   // TCP connect timeout in seconds (covers TLS handshake)
-  HTTPClient http;
-  http.setTimeout(15000);
-  http.begin(wc, url);
-  int code = http.GET();
-  if (code != 200) {
+
+  String body;
+  int code = -1;
+  for (int attempt = 0; attempt < 2; attempt++) {
+    if (attempt > 0) delay(3000);
+    WiFiClientSecure wc;
+    wc.setInsecure();
+    wc.setTimeout(15);
+    HTTPClient http;
+    http.setTimeout(15000);
+    http.begin(wc, url);
+    code = http.GET();
+    if (code == 200) {
+      body = http.getString();
+      http.end();
+      break;
+    }
+    Serial.printf("Stop search HTTP %d%s\n", code, attempt == 0 ? ", retrying..." : "");
     http.end();
-    Serial.printf("Stop search HTTP %d\n", code);
-    _webServer.send(200, "application/json", "[]");
+  }
+  if (code != 200) {
+    // Forward the upstream status so the browser can show a meaningful error
+    _webServer.send(code > 0 ? code : 503, "application/json", "[]");
     return;
   }
-
-  String body = http.getString();
-  http.end();
   Serial.printf("Stop search: %d bytes\n", body.length());
 
   StaticJsonDocument<96> filter;
