@@ -105,6 +105,7 @@ static const char DASHBOARD_HTML[] =
   "<div class='row'>"
   "<button class='btn p' onclick='act(\"/refresh\")'>Refresh Now</button>"
   "<button class='btn' onclick='location=\"/config\"'>WiFi Config</button>"
+  "<button class='btn' onclick='location=\"/app-config\"'>App Config</button>"
   "<label class='sw'>"
   "<input type='checkbox' id='fl' onchange='act(\"/invert\")'>"
   "<span class='sl'></span>Flip 180\u00b0"
@@ -309,6 +310,95 @@ static const char PHOTO_HTML[] =
   "}"
   "</script></body></html>";
 
+// ── App config page ───────────────────────────────────────────────────────────
+static const char APP_CONFIG_HTML[] =
+  "<!DOCTYPE html><html><head>"
+  "<meta charset='utf-8'>"
+  "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+  "<title>App Config</title><style>"
+  "body{font-family:sans-serif;max-width:420px;margin:20px auto;padding:0 16px}"
+  "h3{margin:20px 0 6px;font-size:15px}"
+  "label.field{font-size:13px;color:#555;display:block;margin-top:14px}"
+  "input[type=number]{width:90px;padding:8px;font-size:16px;border:1px solid #ccc;"
+                     "border-radius:4px}"
+  ".sw{display:flex;align-items:center;gap:10px;cursor:pointer;font-size:14px;margin-top:14px}"
+  ".sw input{display:none}"
+  ".sl{flex-shrink:0;width:42px;height:24px;background:#ccc;border-radius:12px;"
+       "position:relative;transition:.2s}"
+  ".sl:before{content:'';position:absolute;width:20px;height:20px;background:#fff;"
+              "border-radius:50%;top:2px;left:2px;transition:.2s}"
+  "input:checked+.sl{background:#08f}"
+  "input:checked+.sl:before{left:20px}"
+  "#screens{margin-top:8px;padding:10px 14px;background:#f5f5f5;border-radius:6px;display:none}"
+  "#screens label{display:flex;align-items:center;gap:8px;margin:7px 0;"
+                 "font-size:14px;color:#333;cursor:pointer}"
+  "#screens input[type=checkbox]{width:16px;height:16px;cursor:pointer}"
+  ".btn{margin-top:20px;width:100%;padding:12px;background:#08f;color:#fff;"
+        "border:none;font-size:16px;cursor:pointer;border-radius:4px}"
+  "#msg{font-size:14px;margin-top:10px;color:#08f}"
+  "</style></head><body>"
+  "<h2>App Config</h2>"
+
+  "<label class='field'>Refresh interval (minutes)</label>"
+  "<input type='number' id='refMin' min='1' max='1440' value='30'>"
+
+  "<label class='sw'>"
+  "<input type='checkbox' id='cycEn' onchange='toggleCyc()'>"
+  "<span class='sl'></span>Cycle screens"
+  "</label>"
+
+  "<div id='screens'>"
+  "<div style='font-size:13px;color:#555;margin-bottom:4px'>Screens to include:</div>"
+  "<label><input type='checkbox' value='0'> Summary (auto)</label>"
+  "<label><input type='checkbox' value='1'> Joke of the Day</label>"
+  "<label><input type='checkbox' value='2'> Weather</label>"
+  "<label><input type='checkbox' value='3'> Photo Frame</label>"
+  "<label><input type='checkbox' value='4'> Calendar</label>"
+  "<label><input type='checkbox' value='5'> Transit</label>"
+  "</div>"
+
+  "<button class='btn' onclick='save()'>Save</button>"
+  "<p id='msg'></p>"
+  "<p><a href='/'>&#8592; Dashboard</a></p>"
+
+  "<script>"
+  "function toggleCyc(){"
+  " document.getElementById('screens').style.display="
+  "  document.getElementById('cycEn').checked?'block':'none';"
+  "}"
+  "function getMask(){"
+  " var m=0;"
+  " document.querySelectorAll('#screens input[type=checkbox]').forEach(function(cb){"
+  "  if(cb.checked)m|=(1<<parseInt(cb.value));"
+  " });"
+  " return m;"
+  "}"
+  "function setMask(m){"
+  " document.querySelectorAll('#screens input[type=checkbox]').forEach(function(cb){"
+  "  cb.checked=!!(m&(1<<parseInt(cb.value)));"
+  " });"
+  "}"
+  "function save(){"
+  " var r=parseInt(document.getElementById('refMin').value)||30;"
+  " if(r<1)r=1;if(r>1440)r=1440;"
+  " var c=document.getElementById('cycEn').checked?1:0;"
+  " var m=getMask();"
+  " fetch('/save-app-config',{method:'POST',"
+  "  body:'refresh_min='+r+'&cycle='+c+'&cycle_mask='+m,"
+  "  headers:{'Content-Type':'application/x-www-form-urlencoded'}})"
+  "  .then(function(){"
+  "   var msg=document.getElementById('msg');"
+  "   msg.textContent='Saved.';"
+  "   setTimeout(function(){msg.textContent='';},2000);"
+  "  });"
+  "}"
+  "fetch('/status').then(function(r){return r.json()}).then(function(d){"
+  " if(d.refresh_min)document.getElementById('refMin').value=d.refresh_min;"
+  " if(d.cycle_enabled){document.getElementById('cycEn').checked=true;toggleCyc();}"
+  " if(d.cycle_mask)setMask(d.cycle_mask);"
+  "}).catch(function(){});"
+  "</script></body></html>";
+
 // ── Internal handlers ─────────────────────────────────────────────────────────
 
 void _serveConfigForm() {
@@ -491,6 +581,26 @@ static bool _validStopId(const String& id) {
   return true;
 }
 
+void _handleAppConfigPage() {
+  _webServer.send(200, "text/html", APP_CONFIG_HTML);
+}
+
+void _handleSaveAppConfig() {
+  String refStr  = _webServer.arg("refresh_min");
+  String cycStr  = _webServer.arg("cycle");
+  String maskStr = _webServer.arg("cycle_mask");
+
+  uint16_t refresh_min   = refStr.length()
+    ? (uint16_t)constrain((int)refStr.toInt(), 1, 1440)
+    : cfg.refresh_min;
+  uint8_t cycle_enabled  = cycStr.length()  ? (uint8_t)(cycStr.toInt() ? 1 : 0) : cfg.cycle_enabled;
+  uint8_t cycle_mask     = maskStr.length() ? (uint8_t)maskStr.toInt() : cfg.cycle_mask;
+
+  saveAppConfig(refresh_min, cycle_enabled, cycle_mask);
+  g_cycleCurrentMode = -1;   // reset cycle position on config change
+  _webServer.send(200, "text/plain", "OK");
+}
+
 void _handleSetTransitStop() {
   String id   = _webServer.arg("id");
   String name = _webServer.arg("name");
@@ -502,7 +612,7 @@ void _handleSetTransitStop() {
 }
 
 void _handleStatus() {
-  StaticJsonDocument<384> doc;
+  StaticJsonDocument<512> doc;
   doc["ip"]           = WiFi.localIP().toString();
   doc["ssid"]         = cfg.wifi_ssid;
   doc["uptime"]       = (uint32_t)millis();
@@ -511,6 +621,9 @@ void _handleStatus() {
   doc["mode"]         = cfg.display_mode;
   doc["weather_loc"]       = cfg.weather_loc;
   doc["transit_stop_name"] = cfg.transit_stop_name;
+  doc["refresh_min"]       = cfg.refresh_min;
+  doc["cycle_enabled"]     = cfg.cycle_enabled;
+  doc["cycle_mask"]        = cfg.cycle_mask;
   String out;
   serializeJson(doc, out);
   _webServer.send(200, "application/json", out);
@@ -557,7 +670,9 @@ void startWebServer() {
       }
     },
     _handlePhotoUpload);
-  _webServer.on("/search-stop",   HTTP_GET,  _handleSearchStop);
+  _webServer.on("/app-config",      HTTP_GET,  _handleAppConfigPage);
+  _webServer.on("/save-app-config", HTTP_POST, _handleSaveAppConfig);
+  _webServer.on("/search-stop",     HTTP_GET,  _handleSearchStop);
   _webServer.on("/transit-stop",  HTTP_POST, _handleSetTransitStop);
   _webServer.on("/events",        HTTP_GET,  _handleEvents);
   _webServer.on("/joke",          HTTP_GET,  _handleJoke);

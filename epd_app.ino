@@ -49,8 +49,9 @@ bool      _jokeIsNoEvents    = false;
 char      _errorMsg[64]      = "";
 
 // ── Web-server / refresh state ────────────────────────────────────────────────
-volatile bool  g_refreshRequested = false;
-unsigned long  g_lastRefreshMs    = 0;
+volatile bool  g_refreshRequested  = false;
+unsigned long  g_lastRefreshMs     = 0;
+int            g_cycleCurrentMode  = -1;  // -1 = not yet initialised
 
 // ── Function headers ──────────────────────────────────────────────────────────
 // Included after globals so each header can reference them directly.
@@ -108,6 +109,15 @@ void showJokeScreen(struct tm* timeinfo, bool noEvents = false) {
   drawWeekend(timeinfo, jokeSetup, jokeDelivery);
 }
 
+// Returns the next mode enabled in cycle_mask after 'current'
+static int nextCycleMode(int current) {
+  for (int i = 1; i <= 6; i++) {
+    int next = (current + i) % 6;
+    if (cfg.cycle_mask & (1 << next)) return next;
+  }
+  return current;
+}
+
 // One full fetch + render cycle (replaces the old loop-then-sleep pattern)
 void runDisplayCycle() {
   display.setRotation(cfg.rotation);   // apply any orientation change
@@ -125,7 +135,21 @@ void runDisplayCycle() {
   fetchWeather();
   bool fetched = fetchEvents();
 
-  switch (cfg.display_mode) {
+  // Determine which mode to render (cycling overrides fixed mode)
+  int modeToRender = cfg.display_mode;
+  if (cfg.cycle_enabled && cfg.cycle_mask) {
+    if (g_cycleCurrentMode < 0 || !(cfg.cycle_mask & (1 << g_cycleCurrentMode))) {
+      // First run or current mode was deselected — find first enabled mode
+      g_cycleCurrentMode = 0;
+      while (g_cycleCurrentMode < 6 && !(cfg.cycle_mask & (1 << g_cycleCurrentMode)))
+        g_cycleCurrentMode++;
+    } else {
+      g_cycleCurrentMode = nextCycleMode(g_cycleCurrentMode);
+    }
+    modeToRender = g_cycleCurrentMode;
+  }
+
+  switch (modeToRender) {
     case MODE_JOKE:
       showJokeScreen(&timeinfo);
       break;
@@ -218,7 +242,7 @@ void loop() {
 
   // Refresh if explicitly requested (web button) or interval elapsed
   if (g_refreshRequested ||
-      (millis() - g_lastRefreshMs) >= REFRESH_INTERVAL_MS) {
+      (millis() - g_lastRefreshMs) >= (unsigned long)cfg.refresh_min * 60000UL) {
     g_refreshRequested = false;
     runDisplayCycle();
   }
