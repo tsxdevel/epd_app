@@ -253,8 +253,6 @@ void renderWeatherContent() {
 }
 
 void drawWeather(struct tm* now) {
-  _wx.valid = false;
-  fetchWeather();
   _wxTime = *now;
 
   display.setFullWindow();

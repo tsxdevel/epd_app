@@ -121,7 +121,8 @@ void runDisplayCycle() {
   int  wday      = timeinfo.tm_wday;          // 0=Sun, 6=Sat
   bool isWeekend = (wday == 0 || wday == 6);
 
-  // Always fetch so the web dashboard shows current events on any day
+  // Fetch data needed by all screens (left pane + calendar/summary logic)
+  fetchWeather();
   bool fetched = fetchEvents();
 
   switch (cfg.display_mode) {
