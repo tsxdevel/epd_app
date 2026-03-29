@@ -43,7 +43,9 @@ Install all via the Arduino Library Manager:
 `WebServer`, `DNSServer`, `ESPmDNS`, `LittleFS`, `Preferences`, and `WiFiClientSecure`
 are part of the ESP32 Arduino core and require no separate installation.
 
-Board: **Seeed Studio XIAO ESP32-C3**. Set CPU frequency to 160 MHz.
+Board: **Seeed Studio XIAO ESP32-C3**. Required settings:
+- CPU Frequency: **160 MHz**
+- Partition Scheme: **No OTA (2MB APP / 2MB SPIFFS)** — the default 1.25MB partition is too small
 
 ---
 
