@@ -26,6 +26,7 @@ static const char CONFIG_HTML[] =
          "font-size:16px;border:1px solid #ccc;border-radius:4px}"
   ".btn{margin-top:20px;width:100%;padding:12px;background:#08f;color:#fff;"
         "border:none;font-size:16px;cursor:pointer;border-radius:4px}"
+  ".btn.danger{background:#c33}"
   "</style></head><body>"
   "<h2>ESP Setup</h2>"
   "<form method='POST' action='/config'>"
@@ -36,7 +37,11 @@ static const char CONFIG_HTML[] =
   "<label>Events Server URL</label>"
   "<input name='url' type='url' value='%URL%'>"
   "<button class='btn'>Save &amp; Connect</button>"
-  "</form></body></html>";
+  "</form>"
+  "<form method='POST' action='/enter-ap'>"
+  "<button class='btn danger'>Enter AP Mode</button>"
+  "</form>"
+  "</body></html>";
 
 // ── Dashboard ─────────────────────────────────────────────────────────────────
 static const char DASHBOARD_HTML[] =
@@ -105,6 +110,7 @@ static const char DASHBOARD_HTML[] =
   "<div class='row'>"
   "<button class='btn p' onclick='act(\"/refresh\")'>Refresh Now</button>"
   "<button class='btn' onclick='location=\"/config\"'>WiFi Config</button>"
+  "<button class='btn' onclick='act(\"/enter-ap\")'>AP Mode</button>"
   "<button class='btn' onclick='location=\"/app-config\"'>App Config</button>"
   "<label class='sw'>"
   "<input type='checkbox' id='fl' onchange='act(\"/invert\")'>"
@@ -643,8 +649,29 @@ void _handleStatus() {
 
 // ── Public API ────────────────────────────────────────────────────────────────
 
+void startAPMode();  // forward declaration — defined below
+
+void _handleEnterAP() {
+  _webServer.send(200, "text/html",
+    "<!DOCTYPE html><html><head>"
+    "<meta charset='utf-8'>"
+    "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+    "<title>AP Mode</title>"
+    "<style>body{font-family:sans-serif;max-width:420px;margin:40px auto;padding:0 16px}</style>"
+    "</head><body>"
+    "<h2>Entering AP mode&hellip;</h2>"
+    "<p>The display will show setup instructions.</p>"
+    "<p>Connect to Wi-Fi network <strong>ESP AP</strong> (no password),<br>"
+    "then open <a href='http://192.168.4.1'>192.168.4.1</a> in your browser.</p>"
+    "</body></html>");
+  delay(500);  // let TCP flush before blocking
+  startAPMode();
+}
+
 void startAPMode() {
   Serial.println("Starting AP mode: 'ESP AP'");
+  drawAPPrompt();
+
   WiFi.mode(WIFI_AP_STA);
   WiFi.softAP(AP_SSID);
   Serial.printf("AP IP: %s\n", WiFi.softAPIP().toString().c_str());
@@ -691,6 +718,7 @@ void startWebServer() {
   _webServer.on("/status",        HTTP_GET,  _handleStatus);
   _webServer.on("/config",        HTTP_GET,  _serveConfigForm);
   _webServer.on("/config",        HTTP_POST, _handleConfigPost);
+  _webServer.on("/enter-ap",      HTTP_POST, _handleEnterAP);
   _webServer.begin();
   Serial.println("Web server started.");
 }

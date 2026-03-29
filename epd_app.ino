@@ -212,8 +212,7 @@ void setup() {
   connectWiFi();
 
   if (WiFi.status() != WL_CONNECTED) {
-    drawError("WiFi failed — hold BOOT to reconfigure");
-    startAPMode();    // let user fix credentials
+    startAPMode();    // draws AP prompt and lets user fix credentials
     return;
   }
 

@@ -17,3 +17,21 @@ void drawError(const char* msg) {
   do { renderErrorContent(); } while (display.nextPage());
   display.hibernate();
 }
+
+// Full-screen AP setup instructions shown whenever the device enters AP mode.
+void drawAPPrompt() {
+  display.setFullWindow();
+  display.firstPage();
+  do {
+    display.fillScreen(GxEPD_WHITE);
+    u8g2Fonts.setFont(u8g2_font_helvR08_tf);
+    drawString(8, 16, "1. Connect to Wi-Fi (no password):", GxEPD_BLACK);
+    u8g2Fonts.setFont(u8g2_font_helvB18_tf);
+    drawString(8, 42, "ESP AP", GxEPD_RED);
+    u8g2Fonts.setFont(u8g2_font_helvR08_tf);
+    drawString(8, 64, "2. Open in your browser:", GxEPD_BLACK);
+    u8g2Fonts.setFont(u8g2_font_helvB18_tf);
+    drawString(8, 90, "192.168.4.1", GxEPD_BLACK);
+  } while (display.nextPage());
+  display.hibernate();
+}
